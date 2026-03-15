@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Секреты и конфиги с данными
+config_secrets.py
+.env
+*.key
+
+# Данные и медиа
+data/
+videos/
+audio/
+*.mp4
+*.mp3
+*.avi
+*.mov
+history.txt
+parser.log
+
+# Временные файлы
+temp-audio.m4a
+*.tmp
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
