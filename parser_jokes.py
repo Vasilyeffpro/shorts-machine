@@ -1,10 +1,10 @@
-"""Парсер анекдотов с сайта anekdotbar.ru и альтернативных источников."""
+"""Парсер анекдотов с сайта anekdot.ru (через RSS) и альтернативных источников."""
 
 import random
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import requests
-from bs4 import BeautifulSoup
 
 import config
 
@@ -69,19 +69,20 @@ def save_to_history(joke: str) -> None:
 
 def fetch_jokes_page(page: int = 1) -> str | None:
     """
-    Получение страницы с анекдотами.
+    Получение RSS ленты с анекдотами с anekdot.ru.
     Работает БЕЗ ПРОКСИ (прямое соединение).
     """
-    url = f"https://anekdotbar.ru/page/{page}/"
+    # RSS лента со свежими анекдотами
+    url = "https://www.anekdot.ru/rss/export_j.xml"
 
     try:
-        log_info(f"Загрузка страницы {page} (прямое соединение)...")
+        log_info(f"Загрузка RSS ленты с anekdot.ru (прямое соединение)...")
         response = requests.get(
             url,
             timeout=60,
             headers={
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept": "application/rss+xml,application/xml,*/*;q=0.8",
                 "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
             }
         )
@@ -89,122 +90,67 @@ def fetch_jokes_page(page: int = 1) -> str | None:
         return response.text
 
     except requests.exceptions.RequestException as e:
-        log_error(f"Ошибка загрузки страницы: {e}")
+        log_error(f"Ошибка загрузки RSS: {e}")
         return None
 
 
-def parse_joke_from_div(div) -> str | None:
+def parse_jokes_from_rss(rss_xml: str) -> list[str]:
     """
-    Извлечение полного текста анекдота из div элемента.
-    Собирает весь текст, включая разбитый на несколько <p> и <br>.
-    БЕЗ ограничений по длине - берем анекдоты любой длины.
+    Парсинг анекдотов из RSS ленты anekdot.ru.
     """
-    # Пробуем найти основной контейнер анекдота
-    content_div = div.find("div", class_="anekdot-content")
-    if content_div:
-        text = content_div.get_text(separator=" ", strip=True)
-    else:
-        text = div.get_text(separator=" ", strip=True)
-
-    # Очищаем текст
-    text = " ".join(text.split())
-
-    # Минимальные фильтры (только мусор отсекаем)
-    if len(text) < 30:  # Слишком короткий
-        return None
-    if text.startswith("+") or text.startswith("-"):  # Это рейтинг
-        return None
-    if text.startswith("http"):  # Это ссылка
-        return None
-    if "реклама" in text.lower():  # Это реклама
-        return None
-
-    return text
+    jokes = []
+    
+    try:
+        root = ET.fromstring(rss_xml)
+        
+        # Находим все элементы item
+        for item in root.findall('.//item'):
+            description = item.find('description')
+            if description is not None and description.text:
+                text = description.text.strip()
+                # Очищаем от HTML тегов
+                text = text.replace('<![CDATA[', '').replace(']]>', '')
+                text = " ".join(text.split())
+                
+                # Фильтры
+                if len(text) < 20:
+                    continue
+                if text not in jokes:
+                    jokes.append(text)
+                    
+    except ET.ParseError as e:
+        log_error(f"Ошибка парсинга RSS XML: {e}")
+        # Пробуем альтернативный метод - regex для CDATA
+        import re
+        cdata_matches = re.findall(r'<!\[CDATA\[(.*?)\]\]>', rss_xml)
+        for match in cdata_matches:
+            text = " ".join(match.split())
+            if len(text) >= 20 and text not in jokes:
+                jokes.append(text)
+    
+    log_info(f"Всего найдено анекдотов в RSS: {len(jokes)}")
+    return jokes
 
 
 def parse_jokes_from_html(html: str) -> list[str]:
     """
-    Парсинг анекдотов из HTML.
-    Собирает ВЕСЬ текст анекдота целиком, без ограничений по длине.
+    Парсинг анекдотов из RSS (вызывает parse_jokes_from_rss).
     """
-    soup = BeautifulSoup(html, "html.parser")
-    jokes = []
-
-    # Удаляем скрипты и стили
-    for tag in soup(["script", "style", "nav", "header", "footer", "aside"]):
-        tag.decompose()
-
-    # Ищем контейнеры с анекдотами
-    possible_classes = [
-        "anekdot", "anekdot-item", "anekdot-content",
-        "post", "post-item", "article",
-        "joke", "joke-item", "anecdote", "content",
-    ]
-
-    joke_containers = []
-    for cls in possible_classes:
-        found = soup.find_all("div", class_=cls)
-        if found:
-            joke_containers.extend(found)
-        found = soup.find_all("article", class_=cls)
-        if found:
-            joke_containers.extend(found)
-
-    if not joke_containers:
-        joke_containers = soup.find_all("article")
-        if not joke_containers:
-            joke_containers = soup.find_all("div")
-
-    log_info(f"Найдено контейнеров: {len(joke_containers)}")
-
-    for div in joke_containers:
-        joke_text = parse_joke_from_div(div)
-        if joke_text and joke_text not in jokes:
-            jokes.append(joke_text)
-
-    # Альтернативный метод: ищем параграфы
-    if len(jokes) < 3:
-        log_info("Попытка альтернативного парсинга...")
-        paragraphs = soup.find_all("p")
-        current_joke = []
-        
-        for p in paragraphs:
-            text = p.get_text(strip=True)
-            if len(text) > 30 and not text.startswith("+") and not text.startswith("-"):
-                current_joke.append(text)
-            elif len(current_joke) > 0:
-                joke_text = " ".join(current_joke)
-                if len(joke_text) > 50:
-                    if joke_text not in jokes:
-                        jokes.append(joke_text)
-                current_joke = []
-        
-        if current_joke:
-            joke_text = " ".join(current_joke)
-            if len(joke_text) > 50 and joke_text not in jokes:
-                jokes.append(joke_text)
-
-    log_info(f"Всего найдено анекдотов: {len(jokes)}")
-    return jokes
+    return parse_jokes_from_rss(html)
 
 
 def get_jokes(count: int = 10) -> list[str]:
-    """Получение списка анекдотов."""
+    """Получение списка анекдотов из RSS."""
     all_jokes = []
-    page = 1
-    max_pages = 5
+    
+    html = fetch_jokes_page()
+    if not html:
+        return []
 
-    while len(all_jokes) < count and page <= max_pages:
-        html = fetch_jokes_page(page)
-        if not html:
-            break
+    jokes = parse_jokes_from_html(html)
+    all_jokes.extend(jokes)
 
-        jokes = parse_jokes_from_html(html)
-        all_jokes.extend(jokes)
-
-        log_info(f"Страница {page}: найдено {len(jokes)} анекдотов (всего: {len(all_jokes)})")
-        page += 1
-
+    log_info(f"Найдено {len(all_jokes)} анекдотов в RSS")
     return all_jokes
 
 

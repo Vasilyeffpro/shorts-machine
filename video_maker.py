@@ -119,50 +119,37 @@ def create_rounded_mask(width: int, height: int, radius: int = CORNER_RADIUS) ->
     return mask
 
 
-def create_rounded_white_box(width: int, height: int, duration: float) -> ImageClip:
+def create_rounded_white_box(width: int, height: int, duration: float) -> ColorClip:
     """
-    Создание белой плашки со скругленными углами.
-    Современный виджет-стиль.
+    Создание белой плашки (прямоугольник).
     """
-    # Создаем маску
-    mask_array = create_rounded_mask(width, height, CORNER_RADIUS)
-    
-    # Создаем белое изображение
-    img = np.ones((height, width, 3), dtype=np.uint8) * 255
-    
-    # Создаем клип
-    clip = ImageClip(img, duration=duration).with_fps(config.FPS)
-    
-    # Применяем маску (нормализуем 0-255 -> 0-1 для альфа-канала)
-    mask_clip = ImageClip(mask_array, is_mask=True, duration=duration)
-    clip = clip.with_mask(mask_clip)
-    
+    # Создаем белый ColorClip
+    clip = ColorClip(size=(width, height), color=(255, 255, 255), duration=duration)
     return clip
 
 
 def create_text_with_background(text: str, duration: float, video_width: int = 1080) -> CompositeVideoClip:
     """
-    Создание текста с белой плашкой-островом.
-    
+    Создание текста с белой плашкой.
+
     Плашка:
     - Максимум 85% ширины видео
     - Адаптивная высота
-    - Скругленные углы (35px)
     - Щедрые отступы
-    
+
     Текст:
     - Черный, жирный
     - Шрифт 55px (минимум 50)
     - Строго по центру
     """
     font = get_font_path()
-    
+
     # Максимальная ширина плашки (85% от видео)
     max_box_width = int(video_width * MAX_BOX_WIDTH_RATIO)
-    
+
     # Шаг 1: Разбиваем текст на строки
     wrapped_text = wrap_text(text, width=TEXT_WRAP_WIDTH)
-    
+
     # Шаг 2: Создаем временный текст для измерения размера
     text_clip_temp = TextClip(
         text=wrapped_text,
@@ -170,19 +157,19 @@ def create_text_with_background(text: str, duration: float, video_width: int = 1
         font_size=TEXT_FONT_SIZE,
         color="black",
     )
-    
+
     text_width = text_clip_temp.w
     text_height = text_clip_temp.h
     text_clip_temp.close()
-    
+
     # Шаг 3: Вычисляем размер плашки
     # Плашка не шире max_box_width
     bg_width = min(text_width + PADDING_X * 2, max_box_width)
     bg_height = text_height + PADDING_Y * 2
-    
-    # Шаг 4: Создаем белую плашку со скругленными углами
+
+    # Шаг 4: Создаем белую плашку
     bg_clip = create_rounded_white_box(bg_width, bg_height, duration)
-    
+
     # Шаг 5: Создаем текст
     text_clip = TextClip(
         text=wrapped_text,
@@ -190,11 +177,11 @@ def create_text_with_background(text: str, duration: float, video_width: int = 1
         font_size=TEXT_FONT_SIZE,
         color="black",
         duration=duration,
-    ).with_position("center")
-    
-    # Шаг 6: Композит
-    combined = CompositeVideoClip([bg_clip, text_clip])
-    
+    )
+
+    # Шаг 6: Композит - сначала плашка, потом текст по центру плашки
+    combined = CompositeVideoClip([bg_clip, text_clip.set_position("center")])
+
     return combined
 
 
