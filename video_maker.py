@@ -180,7 +180,8 @@ def create_text_with_background(text: str, duration: float, video_width: int = 1
     )
 
     # Шаг 6: Композит - сначала плашка, потом текст по центру плашки
-    combined = CompositeVideoClip([bg_clip, text_clip.set_position("center")])
+    text_clip = text_clip.with_position("center")
+    combined = CompositeVideoClip([bg_clip, text_clip])
 
     return combined
 
